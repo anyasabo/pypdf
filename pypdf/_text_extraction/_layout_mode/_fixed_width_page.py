@@ -1,5 +1,6 @@
 """Extract PDF text preserving the layout of the source PDF"""
 
+import re
 from collections.abc import Iterator
 from itertools import groupby
 from math import ceil
@@ -79,9 +80,12 @@ def resolve_font(fonts: dict[str, Font], name: str) -> Font:
     """
     if name in fonts:
         return fonts[name]
+    # The font of a form XObject has a prefix such as "1:" (read_operations),
+    # which a warning does not show.
+    prefixed = re.fullmatch(r"\d+:(/.*)", name) if isinstance(name, str) else None
     logger_warning(
         "Font %(name)s is not in the page resources.",
-        name=name, source=__name__
+        name=prefixed[1] if prefixed else name, source=__name__
     )
     return Font("Unknown", encoding={}, interpretable=False)
 

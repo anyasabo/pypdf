@@ -228,26 +228,25 @@ def _handle_do(
         extractor.end_xobject()
 
 
-def _interpret_form_xobject(
-    name: Any,
-    resources: DictionaryObject,
-    extractor: "TextExtraction",
-    context: TextExtractionContext,
-) -> None:
-    """Add the text of the form XObject of the given name (8.10)."""
-    xobjects = cast(DictionaryObject, resources["/XObject"])
-    xform = cast(StreamObject, xobjects[name])
-    if xform["/Subtype"] == NameObject("/Image"):
-        return
+def count_form_xobject(name: Any, xform_id: int, context: TextExtractionContext) -> bool:
+    """
+    Count a form XObject against the limits that protect against crafted files.
 
-    xform_id = id(xform)
+    Both text extraction modes use this. It skips a form XObject that paints
+    itself (a cycle), and every form XObject after
+    xform_maximum_invocations_per_extraction, each with a warning.
+
+    Returns:
+        Whether the form XObject can be read.
+
+    """
     if xform_id in context.known_ids:
         logger_warning(
             "Detected cyclic form XObject reference, skipping %(operand)s.",
             source=__name__,
             operand=name,
         )
-        return
+        return False
 
     configuration = get_configuration()
     traversal_state = context.traversal_state
@@ -262,9 +261,27 @@ def _interpret_form_xobject(
                 source=__name__,
                 limit=configuration.xform_maximum_invocations_per_extraction,
             )
-        return
+        return False
 
     traversal_state.entry_count += 1
+    return True
+
+
+def _interpret_form_xobject(
+    name: Any,
+    resources: DictionaryObject,
+    extractor: "TextExtraction",
+    context: TextExtractionContext,
+) -> None:
+    """Add the text of the form XObject of the given name (8.10)."""
+    xobjects = cast(DictionaryObject, resources["/XObject"])
+    xform = cast(StreamObject, xobjects[name])
+    if xform["/Subtype"] == NameObject("/Image"):
+        return
+
+    xform_id = id(xform)
+    if not count_form_xobject(name, xform_id, context):
+        return
     context.known_ids.add(xform_id)
     try:
         text_content = _read_text_content(xform, context, None)

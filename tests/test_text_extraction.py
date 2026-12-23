@@ -1210,7 +1210,8 @@ def test_fixed_width_page__excessive_needed_spaces(caplog):
     assert caplog.messages == ["Limiting excessive whitespace from 13000 to 10000 characters."]
 
 
-def test_page__extract_text__xform__self_references(caplog):
+@pytest.mark.parametrize("extraction_mode", ["plain", "layout"])
+def test_page__extract_text__xform__self_references(caplog, extraction_mode):
     writer = PdfWriter()
     page = writer.add_blank_page(width=10, height=10)
 
@@ -1230,7 +1231,7 @@ def test_page__extract_text__xform__self_references(caplog):
     content.set_data(b"q /X1 Do Q")
     page.replace_contents(content)
 
-    assert page.extract_text() == ""
+    assert page.extract_text(extraction_mode=extraction_mode) == ""
     assert caplog.messages == ["Detected cyclic form XObject reference, skipping /X1."]
 
 
@@ -1562,14 +1563,16 @@ def _generate_dag_with_forms(depth: int) -> bytes:
 
 
 @pytest.mark.timeout(5)
-def test_extract_text__form_xobject__limit(caplog) -> None:
+@pytest.mark.parametrize(
+    ("extraction_mode", "expected"), [("plain", ".\n" * 46), ("layout", "." * 46)]
+)
+def test_extract_text__form_xobject__limit(caplog, extraction_mode, expected) -> None:
     # Takes about 15 seconds without fix.
     reader = PdfReader(BytesIO(_generate_dag_with_forms(12)))
     page = reader.pages[0]
     with apply_configuration(xform_maximum_invocations_per_extraction=100):
-        text = page.extract_text()
-    assert len(text) == 92
-    assert text == ".\n" * 46
+        text = page.extract_text(extraction_mode=extraction_mode)
+    assert text == expected
     assert caplog.messages == [
         "Exceeded 100 form XObject invocations while extracting text; further form content is skipped."
     ]
