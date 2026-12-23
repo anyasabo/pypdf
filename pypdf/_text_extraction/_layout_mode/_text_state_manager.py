@@ -6,7 +6,6 @@ from collections import Counter as CounterType
 from collections.abc import MutableMapping
 from typing import Any, Literal
 
-from ...errors import PdfReadError
 from ...generic._font import Font
 from .. import mult
 from ._text_state_params import TextStateParams
@@ -45,7 +44,7 @@ class TextStateManager:
         self.Tz: float = 100.0
         self.TL: float = 0.0
         self.Ts: float = 0.0
-        self.font_stack: list[tuple[Font | None, int | float]] = []
+        self.text_state_stack: list[tuple[Font | None, int | float, float, float, float, float, float]] = []
         self.font: Font | None = None
         self.font_size: int | float = 0
 
@@ -88,20 +87,17 @@ class TextStateManager:
         Args:
             value (str | bytes): text to associate with the captured state.
 
-        Raises:
-            PdfReadError: if font not set (no Tf operator in incoming pdf content stream)
+        Text shown before any Tf uses an uninterpretable placeholder font, as
+        for a Tf of an unknown font, so the rest of the page is kept.
 
         Returns:
             TextStateParams: current text state parameters
 
         """
-        if not isinstance(self.font, Font):
-            raise PdfReadError(
-                "font not set: is PDF missing a Tf operator?"
-            )  # pragma: no cover
+        font = self.font if isinstance(self.font, Font) else Font("Unknown", encoding={}, interpretable=False)
         return TextStateParams(
             value,
-            self.font,
+            font,
             self.font_size,
             self.Tc,
             self.Tw,
@@ -175,7 +171,7 @@ class TextStateManager:
 
     def remove_q(self) -> TextStateManagerChainMapType:
         """Rewind to stack prior state after closing a 'q' with internal 'cm' ops"""
-        self.font, self.font_size = self.font_stack.pop(-1)
+        self.font, self.font_size, self.Tc, self.Tw, self.Tz, self.TL, self.Ts = self.text_state_stack.pop(-1)
         self.transform_stack = self.reset_tm()
         self.transform_stack.maps = self.transform_stack.maps[
             self.q_queue.pop(self.q_depth.pop(), 0) :
@@ -183,8 +179,8 @@ class TextStateManager:
         return self.transform_stack
 
     def add_q(self) -> None:
-        """Add another level to q_queue"""
-        self.font_stack.append((self.font, self.font_size))
+        """Add another level to q_queue, and save the text state (ISO 32000-2:2020, 8.4.2)"""
+        self.text_state_stack.append((self.font, self.font_size, self.Tc, self.Tw, self.Tz, self.TL, self.Ts))
         self.q_depth.append(len(self.q_depth))
 
     def add_cm(self, *args: Any) -> TextStateManagerChainMapType:
